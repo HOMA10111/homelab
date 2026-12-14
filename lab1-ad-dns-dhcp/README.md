@@ -1,108 +1,61 @@
-# Lab 1 — Active Directory, DNS and DHCP on Windows Server 2025
+# Lab 1 – Active Directory, DNS and DHCP
 
-## Goal
+Windows Server 2025 as a domain controller (AD DS, DNS, DHCP) and a Windows 11 client
+joined to the domain. I did most of it in PowerShell, all commands are in
+[lab1-commands.ps1](lab1-commands.ps1).
 
-Build a small corporate network from scratch: a domain controller that provides
-AD DS, DNS and DHCP, and a Windows 11 client that gets its address automatically
-and joins the domain.
+## Setup
 
-## Environment
+- DC01 – Windows Server 2025, static IP 10.10.10.10
+- CL01 – Windows 11 Enterprise, gets its IP from DC01
+- Domain: lab.local (NetBIOS name LAB)
+- VirtualBox NAT network LabNet, 10.10.10.0/24, gateway 10.10.10.1, VirtualBox DHCP turned off
 
-| VM   | OS                     | Role              | IP                    |
-|------|------------------------|-------------------|-----------------------|
-| DC01 | Windows Server 2025    | AD DS, DNS, DHCP  | 10.10.10.10 (static)  |
-| CL01 | Windows 11 Enterprise  | Domain client     | 10.10.10.100 (DHCP)   |
+## What I did
 
-- Hypervisor: VirtualBox 7.2
-- Network: NAT Network `LabNet`, 10.10.10.0/24, gateway 10.10.10.1,
-  **built-in DHCP disabled** so the domain controller is the only DHCP server
-- Domain: `lab.local` (NetBIOS name `LAB`)
+1. Installed the server, set a static IP, the time zone, activated it and renamed it to DC01.
+2. Installed AD DS and created a new forest lab.local with DNS.
 
-All commands are in [`lab1-commands.ps1`](lab1-commands.ps1).
+![DC01 in lab.local](screenshots/01-dc01-server-manager.png)
 
-## Steps
-
-### 1. Isolated lab network
-Created the NAT network with `VBoxManage natnetwork add` and turned its DHCP off.
-Two DHCP servers in one network would hand out conflicting settings, and a client
-with the wrong DNS server cannot find the domain controller.
-
-### 2. Windows Server base configuration
-Installed Windows Server 2025 Standard (Desktop Experience) and configured it with PowerShell:
-static IP 10.10.10.10/24, gateway 10.10.10.1, time zone, online activation
-and hostname `DC01`.
-
-Before creating the domain I set the correct time zone: Kerberos authentication
-fails when client and server clocks differ by more than 5 minutes.
-
-### 3. Active Directory Domain Services
-Installed the AD DS role and promoted the server to the first domain controller
-of a new forest, `lab.local`, with an integrated DNS server.
-
-![Server Manager — DC01 in domain lab.local](screenshots/01-dc01-server-manager.png)
-
-### 4. DNS
-Verified the AD-integrated zones `lab.local` and `_msdcs.lab.local`
-(clients use `_msdcs` to locate domain controllers) and a forwarder for
-external names.
+3. Checked DNS. The lab.local and _msdcs.lab.local zones were created, and names outside
+   the domain go through a forwarder (1.1.1.1).
 
 ![DNS zones](screenshots/02a-dns-zones.png)
-
-`nslookup dc01.lab.local` returns 10.10.10.10 from the local zone;
-`google.com` is resolved through the forwarder (non-authoritative answer).
-
 ![nslookup](screenshots/02b-dns-nslookup.png)
 
-### 5. DHCP
-Installed the DHCP role, **authorized it in Active Directory** (unauthorized
-Windows DHCP servers do not start in a domain) and created scope `LabClients`:
+4. Installed DHCP, authorized it in AD and made a scope 10.10.10.100–200 with the gateway,
+   DNS server and domain name options.
 
-- range 10.10.10.100–10.10.10.200 (addresses below .100 are reserved for servers)
-- option 003 Router = 10.10.10.1
-- option 006 DNS Servers = 10.10.10.10
-- option 015 DNS Domain Name = lab.local
-- lease time 8 days (default)
+![DHCP scope](screenshots/03-dhcp-scope-options.png)
 
-![DHCP scope and options](screenshots/03-dhcp-scope-options.png)
-
-### 6. Windows 11 client
-Installed Windows 11 Enterprise, confirmed it received its whole configuration
-from DC01 through DHCP (DORA), then renamed it to `CL01` and joined it to the
-domain with a single `Add-Computer` command.
+5. Installed Windows 11 on CL01, checked that it got its address and DNS from DC01,
+   then renamed it and joined it to the domain with `Add-Computer`.
 
 ![ipconfig on CL01](screenshots/05-cl01-ipconfig.png)
 
-## Verification
+## Checks
 
-| Check | Result |
-|-------|--------|
-| CL01 address from DHCP | 10.10.10.100, DHCP server 10.10.10.10 |
-| CL01 DNS server | 10.10.10.10 (domain controller) |
-| Name resolution | `ping dc01.lab.local` → 10.10.10.10 |
-| Domain logon | `whoami` → `lab\administrator` |
-| Computer account in AD | CL01 in `lab.local/Computers` |
+- `ipconfig /all` on CL01: 10.10.10.100, DHCP server and DNS server = 10.10.10.10
+- `ping dc01.lab.local` from CL01 works
+- `whoami` on CL01: lab\administrator
+- CL01 shows up in Active Directory Users and Computers
 
-![whoami on CL01](screenshots/06-cl01-whoami.png)
+![whoami](screenshots/06-cl01-whoami.png)
+![CL01 in ADUC](screenshots/04-aduc-computers.png)
 
-![CL01 in Active Directory Users and Computers](screenshots/04-aduc-computers.png)
+## Problems I ran into
 
-## Problems I solved
+- The host disk filled up during the server install (VERR_DISK_FULL). VirtualBox paused
+  the VM, I cleared some space and resumed it.
+- At first I picked "NAT" instead of "NAT Network" for the adapter. With plain NAT the VMs
+  can't see each other.
+- On the client I missed the "press any key to boot from CD" prompt, so it tried to boot
+  from the empty disk.
+- A few typos in PowerShell parameters. Tab completion helps.
 
-- **Host disk full during installation** (`VERR_DISK_FULL`) — VirtualBox paused
-  the VM; I freed space on the host disk and resumed the installation without
-  starting over.
-- **VM did not boot from the ISO** (“No bootable option”) — reattached the ISO
-  and pressed a key at the *Press any key to boot from CD* prompt.
-- **Wrong network type** — plain *NAT* isolates every VM; switched the adapters
-  to *NAT Network* `LabNet` so the machines can see each other.
-- **PowerShell parameter errors** (duplicated or misspelled parameters) — read
-  the error message, corrected the command and used Tab completion.
+## Notes for myself
 
-## What I learned
-
-- Why servers need static IPs while clients use DHCP
-- Why domain clients must use the domain controller as their DNS server
-  (the most common reason a computer cannot join a domain)
-- DHCP DORA process, lease time and DHCP authorization in AD
-- DNS forwarders and authoritative vs non-authoritative answers
-- Time synchronization requirements of Kerberos
+- Domain clients have to use the DC as their DNS server, otherwise they can't find the domain.
+- Set the time zone before promoting the DC. Kerberos fails if clocks differ by more than 5 minutes.
+- A Windows DHCP server in a domain has to be authorized in AD before it hands out addresses.
