@@ -14,8 +14,8 @@ things from those courses and from the IT support / sysadmin job ads I apply to.
 |-----|-------|--------|
 | 1 | [Active Directory, DNS, DHCP](lab1-ad-dns-dhcp/) | done |
 | 2 | [Users, groups, GPO, file share, helpdesk tickets](lab2-users-shares-gpo/) | done |
-| 3 | Ubuntu Server: SSH keys, ufw, systemd, logs | next |
-| 4 | OPNsense firewall with a second network | planned |
+| 3 | [Ubuntu Server: SSH keys, users, nginx, ufw, logs, cron](lab3-linux-server/) | done |
+| 4 | OPNsense firewall with a second network | next |
 
 ## Network
 
